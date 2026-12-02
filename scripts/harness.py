@@ -29,7 +29,8 @@ from asset_checks import preview_warnings, run_assets_check, summarize_warnings
 from report_check import add_report_parser, check_report
 from checklist_check import add_checklist_parser, run_checklist_check
 from runtime_check import RUNTIME_VERIFICATION_RELATIVE, check_packet
-from runtime_packet import RUNTIME_PACKET_EXAMPLE, is_runtime_packet_ref
+from runtime_init import init_runtime_packet
+from runtime_packet import RISK_LEVELS, RUNTIME_PACKET_EXAMPLE, SURFACES, is_runtime_packet_ref
 from script_hygiene import check_script_line_endings
 from structure_check import CODEMAP_SCAFFOLD, check_structure, structure_report
 from symbol_check import symbol_hits
@@ -130,7 +131,7 @@ from plan_selection import (
     validate_selection,
 )
 
-VERSION = "2.39.1"
+VERSION = "2.40.0"
 CONFIG_SCHEMA = "docs-harness/project-config/v13"
 KNOWN_LEGACY_CONFIG_SCHEMAS = {
     f"docs-harness/project-config/v{version}" for version in range(1, 13)
@@ -181,6 +182,7 @@ MANAGED_MODULE_RELATIVE_FILES = (
     "report_check.py",
     "checklist_check.py",
     "runtime_check.py",
+    "runtime_init.py",
     "runtime_packet.py",
     "symbol_check.py",
     "acceptance_diagnostics.py",
@@ -4474,8 +4476,38 @@ def command_checklist(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     return run_checklist_check(args, safe_target, HarnessError)
 
 def command_runtime(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
-    """运行态证据包校验；检查器只读项目内证据，不启动应用。"""
+    """运行态证据包骨架生成（init）与校验（check）；不启动应用。"""
     target = safe_target(args.target)
+    if args.action == "init":
+        missing = [flag for flag, val in (("--task", args.task), ("--surface", args.surface), ("--risk", args.risk)) if not val]
+        if missing:
+            raise HarnessError(
+                f"runtime init 缺少必填参数：{', '.join(missing)}",
+                code="runtime_init_missing_args",
+                next_action="补齐 --task、--surface、--risk 后重试；示例见 harness.py runtime --help",
+            )
+        try:
+            payload = init_runtime_packet(
+                target,
+                args.task,
+                args.surface,
+                args.risk,
+                mock=bool(args.mock),
+                acceptance_ref=args.acceptance_ref,
+                force=bool(args.force),
+            )
+        except FileExistsError as exc:
+            raise HarnessError(str(exc), code="runtime_packet_exists", next_action="确认覆盖已有骨架时加 --force") from exc
+        except ValueError as exc:
+            code = "runtime_packet_risk_invalid" if "risk=complex" in str(exc) else "runtime_init_invalid"
+            raise HarnessError(str(exc), code=code, next_action="按错误信息修正参数后重试") from exc
+        return 0, payload
+    if not args.packet:
+        raise HarnessError(
+            "runtime check 缺少必填参数：--packet",
+            code="runtime_check_missing_packet",
+            next_action="传入 --packet <path> 后重试",
+        )
     raw = Path(args.packet)
     packet = raw if raw.is_absolute() else target / raw
     payload = check_packet(target, packet)
@@ -4779,13 +4811,19 @@ def add_acceptance_parser(commands: argparse._SubParsersAction) -> None:
 def add_runtime_parser(commands: argparse._SubParsersAction) -> None:
     runtime = commands.add_parser(
         "runtime",
-        help="运行态验证证据包硬校验（流程/状态/数据/视觉/交互/文案/缺陷复验）",
+        help="运行态验证证据包骨架生成（init）与硬校验（check）",
         epilog=RUNTIME_PACKET_EXAMPLE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    runtime.add_argument("action", choices=("check",))
+    runtime.add_argument("action", choices=("check", "init"))
     add_target(runtime)
-    runtime.add_argument("--packet", required=True, help="证据包路径，相对 target 解析")
+    runtime.add_argument("--packet", help="证据包路径，相对 target 解析（check 必填）")
+    runtime.add_argument("--task", help="任务 slug（init 必填，仅小写字母/数字/._-）")
+    runtime.add_argument("--surface", choices=SURFACES, help="运行面（init 必填）")
+    runtime.add_argument("--risk", choices=RISK_LEVELS, help="风险级别 simple|complex（init 必填）")
+    runtime.add_argument("--mock", action="store_true", help="声明 environment.mock=true 并生成 mock 占位（仅 init）")
+    runtime.add_argument("--acceptance-ref", help="关联活跃 Acceptance 路径 docs/acceptance/<name>.json（仅 init）")
+    runtime.add_argument("--force", action="store_true", help="覆盖已存在的 packet.json（仅 init）")
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(

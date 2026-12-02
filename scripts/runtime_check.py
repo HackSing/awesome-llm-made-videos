@@ -10,15 +10,17 @@ from typing import Any
 
 from runtime_packet import (
     ALLOWED_FLOW_FIELDS, ALLOWED_ITERATION_FIELDS, ALLOWED_TOP_LEVEL_FIELDS, ALLOWED_UI_FIELDS,
-    DATA_FIELDS, DEFECT_FIELDS, ENVIRONMENT_FIELDS, FLOW_FIELDS, ITERATION_FIELDS,
-    PROBE_FIELDS, PROBE_INTENTS, REQUIRED_DATA, REQUIRED_STATES, RISK_LEVELS,
-    RUNTIME_PACKET_SCHEMA, SEVERITIES, STATE_FIELDS, SURFACES, TASK_PATTERN,
-    TOP_LEVEL_FIELDS, UI_CHECK_KEYS, UI_FIELDS, UI_SURFACES, VIEWPORT_FIELDS, VIEWPORT_PATTERN,
+    ALLOWED_VIEWPORT_FIELDS, DATA_FIELDS, DEFECT_FIELDS, ENVIRONMENT_FIELDS, FLOW_FIELDS,
+    ITERATION_FIELDS, PROBE_FIELDS, PROBE_INTENTS, RISK_LEVELS, RUNTIME_PACKET_SCHEMA,
+    SEVERITIES, SIMPLE_UI_CHECK_GROUPS, SIMPLE_UI_FIELDS, STATE_FIELDS, SURFACES, TASK_PATTERN,
+    TOP_LEVEL_FIELDS, UI_CHECK_KEYS, UI_FIELDS, UI_SURFACES, VIEWPORT_FIELDS,
     expected_observed as _expected_observed, git_ignored_set as _git_ignored_set,
-    load_linked_acceptance as _load_acceptance, object_field as _object,
-    require_absent as _require_absent, required_fields as _required,
-    text as _text, text_list as _text_list, validate_acceptance_alignment as _validate_alignment,
+    is_simple_ui as _is_simple_ui, load_linked_acceptance as _load_acceptance,
+    object_field as _object, require_absent as _require_absent, required_data_for as _required_data,
+    required_fields as _required, required_states_for as _required_states, text as _text,
+    text_list as _text_list, validate_acceptance_alignment as _validate_alignment,
     validate_ui_visual_review as _validate_ui_visual_review,
+    validate_viewport_identity as _validate_viewport_identity,
 )
 
 RUNTIME_VERIFICATION_RELATIVE = ".docs-harness/runtime"
@@ -181,8 +183,8 @@ def _validate_packet_location(ctx: _Context, relative: Path, surface: Any, risk:
         )
     if expected_parts and len(parts) != expected_parts:
         ctx.error("runtime_packet_location_invalid", "证据包必须位于 <根>/<task>/packet.json 的固定层级", relative.as_posix())
-    if surface in UI_SURFACES and risk == "simple":
-        ctx.error("runtime_packet_risk_invalid", "UI 运行态证据必须按 complex 处理并提交")
+    if surface in UI_SURFACES and risk == "simple" and ctx.packet.get("acceptance_ref") not in (None, ""):
+        ctx.error("runtime_packet_risk_invalid", "关联 acceptance_ref 的 UI 运行态证据必须按 complex 处理并提交")
 
 
 def _validate_environment(ctx: _Context) -> None:
@@ -246,8 +248,9 @@ def _validate_states(ctx: _Context) -> None:
     if not isinstance(states, list):
         return
     surface = ctx.packet.get("surface")
-    required_groups = REQUIRED_STATES.get(surface, ())
-    minimum = max(3, sum(1 for group in required_groups if len(group) == 1))
+    risk = ctx.packet.get("risk")
+    required_groups = _required_states(surface, risk)
+    minimum = len(required_groups) if _is_simple_ui(surface, risk) else max(3, sum(1 for group in required_groups if len(group) == 1))
     if len(states) < minimum:
         ctx.error("runtime_state_missing", f"states 至少需要 {minimum} 个状态")
     by_name: dict[str, dict[str, Any]] = {}
@@ -301,8 +304,9 @@ def _validate_data(ctx: _Context) -> None:
     if not isinstance(data, list):
         return
     surface = ctx.packet.get("surface")
-    required_groups = REQUIRED_DATA.get(surface, ())
-    minimum = max(3, len(required_groups))
+    risk = ctx.packet.get("risk")
+    required_groups = _required_data(surface, risk)
+    minimum = len(required_groups) if _is_simple_ui(surface, risk) else max(3, len(required_groups))
     if len(data) < minimum:
         ctx.error("runtime_data_missing", f"data 至少需要 {minimum} 个数据场景")
     scenarios: set[str] = set()
@@ -336,13 +340,14 @@ def _validate_ui(ctx: _Context) -> None:
         ctx.error("runtime_ui_invalid", "ui.applicable 必须是 true/false")
         return
     surface = ctx.packet.get("surface")
+    simple_ui = _is_simple_ui(surface, ctx.packet.get("risk"))
     if surface in UI_SURFACES:
         if not applicable:
             ctx.error("runtime_ui_missing", "UI 运行态证据不能声明 ui.applicable=false")
             return
-        if not _required(ctx, ui, UI_FIELDS, "ui"):
+        if not _required(ctx, ui, SIMPLE_UI_FIELDS if simple_ui else UI_FIELDS, "ui"):
             return
-        _validate_ui_details(ctx, ui)
+        _validate_ui_details(ctx, ui, simple_ui=simple_ui)
     elif applicable:
         ctx.error("runtime_ui_unexpected", "非 UI 任务不要声明 ui.applicable=true")
     else:
@@ -358,42 +363,42 @@ def _validate_ui(ctx: _Context) -> None:
                 ctx.error("runtime_ui_unexpected", f"非 UI 任务不要填写 {key}")
 
 
-def _validate_ui_details(ctx: _Context, ui: dict[str, Any]) -> None:
+def _validate_ui_details(ctx: _Context, ui: dict[str, Any], *, simple_ui: bool = False) -> None:
     if ui.get("reason") not in (None, ""):
         ctx.error("runtime_ui_invalid", "UI 适用时不要填写 ui.reason")
     viewports = ui.get("viewports")
-    if not isinstance(viewports, list) or len(viewports) < 2:
-        ctx.error("runtime_ui_viewports", "UI 证据至少需要 2 个视口")
+    min_viewports = 1 if simple_ui else 2
+    if not isinstance(viewports, list) or len(viewports) < min_viewports:
+        ctx.error("runtime_ui_viewports", f"UI 证据至少需要 {min_viewports} 个视口")
         viewports = viewports if isinstance(viewports, list) else []
     sizes: set[str] = set()
+    seen_size_themes: set[tuple[str, str | None]] = set()
+    size_themes: dict[str, set[str | None]] = {}
     image_hashes: list[tuple[str, str]] = []
     viewport_size_by_ref: dict[str, str] = {}
     for index, raw in enumerate(viewports):
         label = f"ui.viewports[{index}]"
-        viewport = _object(ctx, raw, label, VIEWPORT_FIELDS)
+        viewport = _object(ctx, raw, label, ALLOWED_VIEWPORT_FIELDS)
         if viewport is None or not _required(ctx, viewport, VIEWPORT_FIELDS, label):
             continue
-        _text(ctx, viewport.get("name"), f"{label}.name", min_len=2)
-        size = viewport.get("size")
-        if not isinstance(size, str) or not VIEWPORT_PATTERN.fullmatch(size):
-            ctx.error("runtime_ui_viewport_size", f"{label}.size 必须形如 1440x900")
-        elif size in sizes:
-            ctx.error("runtime_ui_viewport_duplicate", f"视口尺寸 {size} 重复，不能用同一尺寸冒充多视口")
-        else:
-            sizes.add(size)
+        size = _validate_viewport_identity(ctx, label, viewport, sizes, seen_size_themes, size_themes)
         raw_refs = viewport.get("evidence_refs") if isinstance(viewport.get("evidence_refs"), list) else []
         refs = _refs(ctx, viewport.get("evidence_refs"), f"{label}.evidence_refs", require_image=True)
         for ref in refs:
             if _is_image(ref):
                 image_hashes.append((ref.name, _file_hash(ref)))
-                if isinstance(size, str) and VIEWPORT_PATTERN.fullmatch(size):
+                if size is not None:
                     for raw_ref in raw_refs:
                         if isinstance(raw_ref, str) and (ctx.packet_dir / raw_ref).resolve() == ref:
                             viewport_size_by_ref[raw_ref] = size
         ctx.stats["viewports"] += 1
+    if not simple_ui and len(viewports) >= 2 and len(sizes) < 2:
+        ctx.error("runtime_ui_viewport_duplicate", "UI 证据至少需要 2 个不同尺寸的视口，不能仅用同尺寸不同主题冒充多视口")
     if len(image_hashes) >= 2 and len({digest for _, digest in image_hashes}) == 1:
         ctx.error("runtime_ui_viewports_duplicate", "不同视口使用了完全相同的截图，必须提供真实的多视口证据")
     for key, required_keys in UI_CHECK_KEYS.items():
+        if simple_ui and key not in SIMPLE_UI_CHECK_GROUPS and ui.get(key) in (None, {}):
+            continue
         checks = _object(ctx, ui.get(key), f"ui.{key}", required_keys)
         if checks is None or not _required(ctx, checks, required_keys, f"ui.{key}"):
             continue
@@ -433,7 +438,7 @@ def _validate_probes(ctx: _Context) -> None:
         _text(ctx, probe.get("result"), f"{label}.result", min_len=12)
         _refs(ctx, probe.get("evidence_refs"), f"{label}.evidence_refs")
         ctx.stats["probes"] += 1
-    if surface in UI_SURFACES:
+    if surface in UI_SURFACES and risk == "complex":
         if not any(intent in ("invalid", "edge", "abuse") for intent in intents):
             ctx.error("runtime_probe_missing", "UI 任务至少要有一次 invalid/edge/abuse 探测")
         if not any(intent in ("recovery", "permission") for intent in intents):

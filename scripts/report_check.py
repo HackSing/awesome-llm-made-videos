@@ -20,7 +20,10 @@ _COMMAND = re.compile(
     r"(?m)(?:^|[\s`])(?:python[0-9]*(?:\.[0-9]+)*|pytest|npm|pnpm|yarn|cargo|go test|dotnet|gradle|mvn|make|bash|node|flutter|dart|git)\b"
 )
 _EXIT = re.compile(
-    r"退出(?:码|状态)?\s*[:：]?\s*\d|exit[_ ]?code|exit\s*[:=]\s*\d|EXIT=|返回码",
+    r"退出(?:码|状态)?[*_`]*\s*[:：]?\s*[*_`]*\d"
+    r"|exit[_ ]?code"
+    r"|exit[*_`]*\s*(?:[:=]|\s)\s*[*_`]*\d"
+    r"|EXIT=|返回码",
     re.IGNORECASE,
 )
 _LAYER = re.compile(r"验收层|验证层级")

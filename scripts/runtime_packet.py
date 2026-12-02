@@ -12,38 +12,70 @@ from managed_assets import fingerprint
 
 RUNTIME_PACKET_SCHEMA = "docs-harness/runtime-verification/v1"
 ACCEPTANCE_ASSET_SCHEMA_VERSION = "docs-harness/acceptance-asset/v1"
-RUNTIME_PACKET_EXAMPLE = """运行态证据包形状（docs-harness/runtime-verification/v1）：
+RUNTIME_PACKET_EXAMPLE = """快速生成骨架（推荐，字段由 schema 常量自动派生）：
+  python3 scripts/harness.py runtime init --target . --task <task> \\
+    --surface <web_ui|desktop_ui|mobile_ui|api|cli|install|other> \\
+    --risk <simple|complex> [--mock] [--acceptance-ref <path>] [--force]
+
+运行态证据包形状（docs-harness/runtime-verification/v1）：
 {
   "schema_version": "docs-harness/runtime-verification/v1",
   "task": "<证据包目录名>",
-  "surface": "web_ui|desktop_ui|api|cli|install|other",
+  "surface": "web_ui|desktop_ui|mobile_ui|api|cli|install|other",
   "risk": "simple|complex",
   "acceptance_ref": "docs/acceptance/<任务>.json（可选；关联 live_e2e 验收时必填）",
-  "environment": {"description": "<环境>", "start_command": "<启动命令>", "data_setup": "<数据准备>", "mock": false},
-  "flows": [{"name": "<流程>", "criterion_id": "c1（可选；live_e2e 必填）", "steps": ["<步骤>"], "expected": "<预期>", "observed": "<实际观察>", "evidence_refs": ["evidence/<文件>"]}],
+  "environment": {
+    "description": "<系统/运行时/设备，>=20字>",
+    "start_command": "<启动命令，>=10字>",
+    "data_setup": "<测试数据准备，>=10字>",
+    "mock": false,
+    "mock_rationale": "<仅 mock=true 时必填>=20字；mock=false 时省略或 null>",
+    "mock_limitations": "<仅 mock=true 时必填>=20字；mock=false 时省略或 null>"
+  },
+  "flows": [{"name": "<流程>", "criterion_id": "c1（可选；live_e2e 必填）", "steps": ["<步骤1>", "<步骤2>"], "expected": "<预期>", "observed": "<实际观察，不可照抄 expected>", "evidence_refs": ["evidence/<文件>"]}],
   "states": [{"name": "success", "applicable": true, "expected": "<预期>", "observed": "<实际观察>", "evidence_refs": ["evidence/<文件>"], "reason": null}],
   "data": [{"scenario": "realistic", "input": "<输入>", "expected": "<预期>", "observed": "<实际观察>", "evidence_refs": ["evidence/<文件>"]}],
-  "ui": {"applicable": false, "reason": "<非 UI 任务的原因>"},
-  "probes": [{"name": "<探测>", "intent": "edge", "result": "<实际结果>", "evidence_refs": ["evidence/<文件>"]}],
-  "defects": [],
-  "no_defect_rationale": "<为什么探测后没有发现缺陷>",
-  "iterations": [{"pass": 1, "status": "passed", "deploy_ref": "<部署版本/构建标识，live_e2e 必填>", "rechecked_criteria": ["c1（修复后终轮必填）"], "summary": "<本轮走查>", "evidence_refs": ["evidence/<文件>"]}],
+  "ui": {
+    "applicable": true,
+    "reason": null,
+    "viewports": [
+      {"name": "default-light", "size": "411x914", "theme": "light", "evidence_refs": ["evidence/light.png"]},
+      {"name": "narrow-light", "size": "320x914", "theme": "light", "evidence_refs": ["evidence/narrow.png"]}
+    ],
+    "visual_checks": {"hierarchy": "<>=12字>", "spacing": "<>=12字>", "contrast": "<>=12字>", "responsive": "<>=12字>"},
+    "interaction_checks": {"feedback": "<>=12字>", "loading": "<>=12字>", "keyboard": "<>=12字>", "error_recovery": "<>=12字>"},
+    "copy_checks": {"terminology": "<>=12字>", "error_messages": "<>=12字>", "next_action": "<>=12字>", "no_internal_terms": "<>=12字>"},
+    "accessibility_checks": {"focus_visible": "<>=12字>", "labels": "<>=12字>", "contrast": "<>=12字>", "keyboard_navigation": "<>=12字>"},
+    "evidence_refs": ["evidence/light.png", "evidence/narrow.png"],
+    "visual_review": {
+      "reviewer": "product_visual_director_subagent|fallback_self",
+      "verdict": "approved|changes_requested",
+      "reviewed_screenshots": ["evidence/light.png", "evidence/narrow.png"],
+      "findings": ["<六维评审具体发现或肯定依据，>=12字>"],
+      "fallback_reason": "<仅 fallback_self 必填>=12字>"
+    }
+  },
+  "probes": [{"name": "<探测>", "intent": "edge|invalid|permission|recovery|data|abuse", "result": "<实际结果>", "evidence_refs": ["evidence/<文件>"]}],
+  "defects": [{"summary": "<缺陷>=12字>", "severity": "blocker|major|minor", "fix": "<修复>=12字>", "recheck": "<复验>=12字>", "evidence_refs": ["evidence/<文件>"]}],
+  "no_defect_rationale": null,
+  "iterations": [{"pass": 1, "status": "passed|failed", "deploy_ref": "<构建标识，live_e2e 必填>", "rechecked_criteria": ["c1（修复后终轮必填）"], "summary": "<本轮走查>", "evidence_refs": ["evidence/<文件>"]}],
   "uncovered": [],
-  "conclusion": "<运行态结论>"
+  "conclusion": "<运行态结论，>=20字>"
 }
-路径：复杂/UI 或 live_e2e 放 docs/runtime-verification/<task>/packet.json（risk=complex）；普通小改动放 .docs-harness/runtime/<task>/packet.json（risk=simple）。
-UI 任务还需 ui.viewports（至少两个不同尺寸，含截图）、visual_checks、interaction_checks、copy_checks、accessibility_checks 与 ui.evidence_refs，
-并支持 ui.visual_review（产品视觉总监子智能体审查记录：{reviewer: "product_visual_director_subagent|fallback_self",
-verdict: "approved|changes_requested", reviewed_screenshots: ["evidence/<双视口真图>"],
-findings: ["六维评审具体发现或肯定依据"], fallback_reason: "仅 fallback_self 必填"}；
-关联 acceptance_ref 的 UI 包必填且终态须为 approved，打回修复最多 2–3 轮）。
-关联带 live_e2e 的 Acceptance 时额外硬校验：environment.mock=false、冻结实机 criterion_id 100% 覆盖、每轮 deploy_ref、缺陷修复后终轮变更 deploy_ref 并填 rechecked_criteria。
+路径与分级：
+- A/B 级复杂、核心交互改版或 live_e2e 放 docs/runtime-verification/<task>/packet.json（risk=complex，入库）；UI 须提供 ui.viewports（>=2 个不同尺寸，满足 >=2 不同尺寸时可用可选 theme=light|dark 拆分同尺寸明暗主题）、4 组 ui.*_checks 与双桶对抗探测；关联 acceptance_ref 时必填 ui.visual_review 且终态为 approved（最多 2-3 轮）。
+- 非 UI 小改动与 C 级局部 UI 微调（单组件/单弹窗样式、对齐、文案或状态行调整，无 acceptance_ref）放 .docs-harness/runtime/<task>/packet.json（risk=simple，不入库）；C 级 UI 轻量门槛：>=1 流程、>=1 视口截图、visual_checks+copy_checks、success+error 状态、realistic+empty 数据、>=1 对抗探测。
+关键互斥约束：
+- 非 UI 任务 ui 设为 {"applicable": false, "reason": "<>=12字>"}；states 中 applicable=false 时须显式保留 expected: null, observed: null, evidence_refs: [] 并填 reason。
+- defects 与 no_defect_rationale 互斥：有 defects 时 no_defect_rationale 必须为 null 且 iterations 保留失败轮与修复后终轮 passed；无 defects 时 no_defect_rationale 必填 >=30 字且 iterations 不含 failed。
+- iterations[].status 仅接受 passed|failed；defects[].severity 仅接受 blocker|major|minor。
+- 关联带 live_e2e 的 Acceptance 时额外硬校验：environment.mock=false、冻结实机 criterion_id 100% 覆盖、每轮 deploy_ref、缺陷修复后终轮变更 deploy_ref 并填 rechecked_criteria。
 检查器拒绝空泛观察、缺失证据、必需状态/数据场景缺失、UI 单视口或重复截图、未通过或未读真图的视觉总监审查、无对抗探测、缺陷未闭环、未声明的 mock 限制。"""
-SURFACES = ("web_ui", "desktop_ui", "api", "cli", "install", "other")
+SURFACES = ("web_ui", "desktop_ui", "mobile_ui", "api", "cli", "install", "other")
 RISK_LEVELS = ("simple", "complex")
 SEVERITIES = ("blocker", "major", "minor")
 PROBE_INTENTS = ("edge", "invalid", "permission", "recovery", "data", "abuse")
-UI_SURFACES = ("web_ui", "desktop_ui")
+UI_SURFACES = ("web_ui", "desktop_ui", "mobile_ui")
 TASK_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 VIEWPORT_PATTERN = re.compile(r"^\d{3,5}x\d{3,5}$")
 GENERIC_TEXTS = {
@@ -71,6 +103,11 @@ UI_FIELDS = (
     "applicable", "reason", "viewports", "visual_checks", "interaction_checks",
     "copy_checks", "accessibility_checks", "evidence_refs",
 )
+SIMPLE_UI_FIELDS = (
+    "applicable", "reason", "viewports", "visual_checks", "copy_checks",
+    "evidence_refs",
+)
+SIMPLE_UI_CHECK_GROUPS = ("visual_checks", "copy_checks")
 UI_OPTIONAL_FIELDS = ("visual_review",)
 ALLOWED_UI_FIELDS = UI_FIELDS + UI_OPTIONAL_FIELDS
 VISUAL_REVIEW_FIELDS = ("reviewer", "verdict", "reviewed_screenshots", "findings", "fallback_reason")
@@ -79,6 +116,9 @@ VISUAL_REVIEWERS = ("product_visual_director_subagent", "fallback_self")
 VISUAL_REVIEW_VERDICTS = ("approved", "changes_requested")
 VISUAL_REVIEW_MAX_ROUNDS = 3
 VIEWPORT_FIELDS = ("name", "size", "evidence_refs")
+VIEWPORT_OPTIONAL_FIELDS = ("theme",)
+ALLOWED_VIEWPORT_FIELDS = VIEWPORT_FIELDS + VIEWPORT_OPTIONAL_FIELDS
+VIEWPORT_THEMES = ("light", "dark")
 PROBE_FIELDS = ("name", "intent", "result", "evidence_refs")
 DEFECT_FIELDS = ("summary", "severity", "fix", "recheck", "evidence_refs")
 ITERATION_FIELDS = ("pass", "status", "summary", "evidence_refs")
@@ -102,22 +142,44 @@ UI_CHECK_KEYS = {
     "copy_checks": ("terminology", "error_messages", "next_action", "no_internal_terms"),
     "accessibility_checks": ("focus_visible", "labels", "contrast", "keyboard_navigation"),
 }
+_UI_REQUIRED_STATES = (("success",), ("empty",), ("error",), ("loading", "disabled", "permission", "offline"))
+_UI_REQUIRED_DATA = (("realistic",), ("empty",), ("invalid",), ("long", "special"))
+SIMPLE_UI_REQUIRED_STATES = (("success",), ("error",))
+SIMPLE_UI_REQUIRED_DATA = (("realistic",), ("empty",))
 REQUIRED_STATES = {
-    "web_ui": (("success",), ("empty",), ("error",), ("loading", "disabled", "permission", "offline")),
-    "desktop_ui": (("success",), ("empty",), ("error",), ("loading", "disabled", "permission", "offline")),
+    "web_ui": _UI_REQUIRED_STATES,
+    "desktop_ui": _UI_REQUIRED_STATES,
+    "mobile_ui": _UI_REQUIRED_STATES,
     "api": (("success",), ("validation_error",), ("auth_error",), ("not_found", "conflict", "rate_limit")),
     "cli": (("success",), ("invalid_input",), ("runtime_error",)),
     "install": (("fresh_install",), ("upgrade",), ("failure",), ("uninstall", "rollback")),
     "other": (("success",), ("error",), ("edge",)),
 }
 REQUIRED_DATA = {
-    "web_ui": (("realistic",), ("empty",), ("invalid",), ("long", "special")),
-    "desktop_ui": (("realistic",), ("empty",), ("invalid",), ("long", "special")),
+    "web_ui": _UI_REQUIRED_DATA,
+    "desktop_ui": _UI_REQUIRED_DATA,
+    "mobile_ui": _UI_REQUIRED_DATA,
     "api": (("realistic",), ("empty",), ("invalid",), ("boundary",)),
     "cli": (("realistic",), ("empty",), ("invalid",), ("boundary",)),
     "install": (("fresh",), ("upgrade",), ("failure",), ("rollback",)),
     "other": (("realistic",), ("empty",), ("invalid",)),
 }
+
+
+def is_simple_ui(surface: Any, risk: Any) -> bool:
+    return surface in UI_SURFACES and risk == "simple"
+
+
+def required_states_for(surface: Any, risk: Any) -> tuple[tuple[str, ...], ...]:
+    return SIMPLE_UI_REQUIRED_STATES if is_simple_ui(surface, risk) else REQUIRED_STATES.get(surface, ())
+
+
+def required_data_for(surface: Any, risk: Any) -> tuple[tuple[str, ...], ...]:
+    return SIMPLE_UI_REQUIRED_DATA if is_simple_ui(surface, risk) else REQUIRED_DATA.get(surface, ())
+
+
+def ui_check_groups_for(risk: Any) -> tuple[str, ...]:
+    return SIMPLE_UI_CHECK_GROUPS if risk == "simple" else tuple(UI_CHECK_KEYS)
 
 
 class PacketContext(Protocol):
@@ -445,3 +507,37 @@ def validate_ui_visual_review(
     findings = text_list(ctx, obj.get("findings"), "ui.visual_review.findings", min_items=1)
     for idx, item in enumerate(findings):
         text(ctx, item, f"ui.visual_review.findings[{idx}]", min_len=12)
+
+
+def validate_viewport_identity(
+    ctx: PacketContext,
+    label: str,
+    viewport: dict[str, Any],
+    sizes: set[str],
+    seen_size_themes: set[tuple[str, str | None]],
+    size_themes: dict[str, set[str | None]],
+) -> str | None:
+    text(ctx, viewport.get("name"), f"{label}.name", min_len=2)
+    theme = viewport.get("theme")
+    theme_valid = True
+    if theme is not None and theme not in VIEWPORT_THEMES:
+        ctx.error("runtime_ui_viewport_theme", f"{label}.theme 仅接受 " + "/".join(VIEWPORT_THEMES), f"{label}.theme")
+        theme_valid = False
+    size = viewport.get("size")
+    if not isinstance(size, str) or not VIEWPORT_PATTERN.fullmatch(size):
+        ctx.error("runtime_ui_viewport_size", f"{label}.size 必须形如 1440x900", f"{label}.size")
+        return None
+    if not theme_valid:
+        sizes.add(size)
+        return size
+    key = (size, theme)
+    if key in seen_size_themes:
+        tag = f" ({theme})" if theme else ""
+        ctx.error("runtime_ui_viewport_duplicate", f"视口 {size}{tag} 重复，不能用同一视口冒充多视口", label)
+    elif size in size_themes and (theme is None or None in size_themes[size]):
+        ctx.error("runtime_ui_viewport_duplicate", f"视口尺寸 {size} 重复出现时须通过 theme（light/dark）明确区分主题", label)
+    else:
+        sizes.add(size)
+        seen_size_themes.add(key)
+        size_themes.setdefault(size, set()).add(theme)
+    return size

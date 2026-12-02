@@ -54,6 +54,8 @@ _ACTION_FLAGS: dict[tuple[str, str | None], frozenset[str]] = {
     ("view", None): frozenset({"--open"}),
     ("report", "check"): frozenset({"--path"}),
     ("checklist", "check"): frozenset({"--path"}),
+    ("runtime", "check"): frozenset({"--packet"}),
+    ("runtime", "init"): frozenset({"--task", "--surface", "--risk", "--mock", "--acceptance-ref", "--force"}),
     ("assets-check", None): frozenset({"--strict", "--fast", "--verbose"}),
     ("self-test", None): frozenset(),
 }
